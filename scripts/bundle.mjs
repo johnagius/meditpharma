@@ -265,6 +265,7 @@ ${css}
     <button class="sec-tab" id="tab-merchants" data-panel="panel-merchants" type="button">🏪 Merchants</button>
     <button class="sec-tab" id="tab-stock" data-panel="panel-stock" type="button">📦 Stock</button>
     <button class="sec-tab" id="tab-senders" data-panel="panel-senders" type="button">🧑 Senders</button>
+    <button class="sec-tab" id="tab-create" data-panel="panel-create" type="button">✏️ Create Order</button>
   </div>
   <!-- Step 2 sub-tabs (none needed) -->
   <!-- Step 3 sub-tabs (none needed) -->
@@ -643,6 +644,58 @@ ${css}
   </div>
 </section>
 
+<!-- CREATE ORDER -->
+<section class="panel" id="panel-create">
+  <div class="p-toolbar">
+    <span class="p-title">✏️ Create Order</span>
+    <span class="p-hint">Fill in any fields you have — unknown ones can be left blank. Click Add to Queue to push the order into the FedEx batch.</span>
+  </div>
+  <div style="padding:16px;overflow-y:auto;flex:1">
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 16px;max-width:960px">
+      <label class="co-label">Order ID / Reference
+        <input type="text" id="co-orderid" placeholder="e.g. ORD-1234 (auto if blank)">
+      </label>
+      <label class="co-label">Recipient Name *
+        <input type="text" id="co-name" placeholder="Full name">
+      </label>
+      <label class="co-label">Street / Address Line 1
+        <input type="text" id="co-line1" placeholder="e.g. 123 Main St">
+      </label>
+      <label class="co-label">Address Line 2
+        <input type="text" id="co-line2" placeholder="Unit / Suite / Apt">
+      </label>
+      <label class="co-label">City
+        <input type="text" id="co-city" placeholder="City">
+      </label>
+      <label class="co-label">State / Province
+        <input type="text" id="co-state" placeholder="e.g. CA or Ontario">
+      </label>
+      <label class="co-label">Postcode / ZIP
+        <input type="text" id="co-postcode" placeholder="e.g. 90210">
+      </label>
+      <label class="co-label">Country (2-letter code or name)
+        <input type="text" id="co-country" placeholder="e.g. US or United States">
+      </label>
+      <label class="co-label">Phone
+        <input type="text" id="co-phone" placeholder="e.g. +12125551234">
+      </label>
+      <label class="co-label">Email
+        <input type="text" id="co-email" placeholder="patient@example.com">
+      </label>
+    </div>
+    <div style="margin-top:16px;max-width:960px">
+      <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Products</div>
+      <div id="co-products" style="display:flex;flex-direction:column;gap:6px"></div>
+      <button id="co-add-product" type="button" style="margin-top:8px;font-size:12px">＋ Add product line</button>
+    </div>
+    <div style="margin-top:20px;display:flex;gap:10px;align-items:center">
+      <button id="co-submit" class="primary" type="button" style="font-size:13px;padding:8px 20px">➕ Add to Queue</button>
+      <button id="co-clear" type="button">Clear form</button>
+      <span id="co-status" aria-live="polite" style="font-size:12px"></span>
+    </div>
+  </div>
+</section>
+
 <!-- STEP 2: AWB CHECKLIST -->
 <section class="panel" id="panel-awb">
   <div class="p-toolbar">
@@ -922,7 +975,7 @@ ${bundleJs}
   // ── Workflow nav + secondary tabs ──────────────────────────────────────────
   const STEP_MAP = {
     'panel-builder': 1, 'panel-trk-sheet': 1, 'panel-catalog': 1,
-    'panel-merchants': 1, 'panel-stock': 1, 'panel-senders': 1,
+    'panel-merchants': 1, 'panel-stock': 1, 'panel-senders': 1, 'panel-create': 1,
     'panel-awb': 2,
     'panel-today': 3,
     'panel-tracking': 4, 'panel-bymerchant': 4,

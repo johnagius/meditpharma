@@ -3951,6 +3951,135 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     if (hsRefresh) hsRefresh.addEventListener('click', loadCatalog);
   }
 
+  // ---- Create Order tab ----
+  const CO_COUNTRY_CODES = {
+    denmark: 'DK', 'united states': 'US', usa: 'US', 'united kingdom': 'GB',
+    germany: 'DE', france: 'FR', spain: 'ES', italy: 'IT', netherlands: 'NL',
+    austria: 'AT', switzerland: 'CH', sweden: 'SE', norway: 'NO', finland: 'FI',
+    poland: 'PL', portugal: 'PT', belgium: 'BE', ireland: 'IE', australia: 'AU',
+    canada: 'CA', 'new zealand': 'NZ', japan: 'JP', 'south korea': 'KR',
+    malta: 'MT', zimbabwe: 'ZW', 'south africa': 'ZA', brazil: 'BR', mexico: 'MX',
+  };
+
+  function coCountryCode(raw) {
+    const s = String(raw || '').trim();
+    if (/^[A-Z]{2}$/.test(s)) return s;
+    return CO_COUNTRY_CODES[s.toLowerCase()] || s.toUpperCase().slice(0, 2) || 'US';
+  }
+
+  function initCreateOrder() {
+    const productsEl = document.getElementById('co-products');
+    const addProductBtn = document.getElementById('co-add-product');
+    const submitBtn = document.getElementById('co-submit');
+    const clearBtn = document.getElementById('co-clear');
+    const statusEl = document.getElementById('co-status');
+
+    function coStatus(msg, level) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.style.color = level === 'err' ? 'var(--red)' : level === 'ok' ? 'var(--grn)' : 'var(--text-dim)';
+    }
+
+    function addProductLine(name, qty) {
+      if (!productsEl) return;
+      const row = document.createElement('div');
+      row.className = 'co-product-row';
+      const nameIn = document.createElement('input');
+      nameIn.type = 'text';
+      nameIn.placeholder = 'Product name (e.g. Botox 100u)';
+      nameIn.value = name || '';
+      const qtyIn = document.createElement('input');
+      qtyIn.type = 'number';
+      qtyIn.min = '1';
+      qtyIn.value = qty || '1';
+      qtyIn.style.width = '60px';
+      const rem = document.createElement('button');
+      rem.type = 'button';
+      rem.className = 'co-remove';
+      rem.textContent = '✕';
+      rem.addEventListener('click', () => row.remove());
+      row.appendChild(nameIn);
+      row.appendChild(qtyIn);
+      row.appendChild(rem);
+      productsEl.appendChild(row);
+    }
+
+    function clearForm() {
+      ['co-orderid', 'co-name', 'co-line1', 'co-line2', 'co-city',
+        'co-state', 'co-postcode', 'co-country', 'co-phone', 'co-email'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      if (productsEl) productsEl.innerHTML = '';
+      coStatus('');
+    }
+
+    function getVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+
+    function handleSubmit() {
+      const name = getVal('co-name');
+      if (!name) { coStatus('Recipient name is required.', 'err'); return; }
+
+      const orderId = getVal('co-orderid') || `MANUAL-${Date.now()}`;
+      const countryRaw = getVal('co-country');
+      const recipient = {
+        name,
+        line1: getVal('co-line1'),
+        line2: getVal('co-line2'),
+        city: getVal('co-city'),
+        state: getVal('co-state'),
+        postcode: getVal('co-postcode'),
+        country: coCountryCode(countryRaw) || 'US',
+        phone: getVal('co-phone'),
+        email: getVal('co-email'),
+      };
+
+      // Collect product lines
+      const productRows = productsEl ? Array.from(productsEl.querySelectorAll('.co-product-row')) : [];
+      const productLines = productRows.map((r) => {
+        const inputs = r.querySelectorAll('input');
+        const pname = inputs[0] ? inputs[0].value.trim() : '';
+        const pqty = inputs[1] ? (parseInt(inputs[1].value, 10) || 1) : 1;
+        return pname ? `${pqty} x ${pname}` : null;
+      }).filter(Boolean);
+
+      const productText = productLines.length
+        ? productLines[0].replace(/^\d+\s*x\s*/i, '')
+        : '';
+
+      const detectedProduct = detect(productText);
+
+      const dedupKey = `manual|${orderId}|${name}|${Date.now()}`;
+
+      orders.push({
+        fileName: 'manual entry',
+        source: 'manual',
+        recipient,
+        productText,
+        productLines: productLines.length ? productLines : null,
+        product: detectedProduct || null,
+        orderId,
+        text: `${orderId} ${name} ${productText}`,
+        dedupKey,
+        merchant: '',
+        merchantVia: '',
+      });
+
+      renderRows();
+      buildTrackingFromOrders().then(() => renderAllTracking()).catch(() => {});
+      coStatus(`Order "${orderId}" added to queue.`, 'ok');
+      clearForm();
+      activateTab('panel-builder');
+    }
+
+    if (addProductBtn) addProductBtn.addEventListener('click', () => addProductLine('', 1));
+    if (submitBtn) submitBtn.addEventListener('click', handleSubmit);
+    if (clearBtn) clearBtn.addEventListener('click', clearForm);
+
+    // Start with one empty product line
+    addProductLine('', 1);
+  }
+
   // Initialise the save/tracking sections last and defensively: a failure here
   // must never prevent the upload listeners above from being wired up.
   try {
@@ -3960,6 +4089,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     initCatalog();
     initMerchants();
     initStock();
+    initCreateOrder();
     // Load settings (autosave toggles) + merchants + learned patterns (async).
     loadSettings().then(() => { loadDeliveryStatuses(); renderAllTracking(); }).catch(() => {});
     loadLearnedPatterns().then(loadMerchants).catch(() => {});
