@@ -9,6 +9,8 @@ export const PRODUCTS = [
 
   // ── Peptides (research / compounded) ────────────────────────────────────
   { key: 'retatrutide', label: 'Retatrutide', mid: '', country: '', patterns: [/retatrutide/i, /RETA\s*Peptide/i] },
+  { key: 'ghkcu', label: 'GHK-Cu', mid: '', country: '', patterns: [/GHK[-\s]?Cu/i] },
+  { key: 'nadplus', label: 'NAD+', mid: '', country: '', patterns: [/\bNAD\+/i, /\bNAD\b/] },
 
   // ── GLP-1 / Diabetes / Obesity ───────────────────────────────────────────
   { key: 'ozempic',    label: 'Ozempic',      mid: 'DKNOVNORBAG',      country: 'DK', patterns: [/ozempic/i] },

@@ -1,7 +1,8 @@
 // Purita Peptides "FULFILLMENT PICK LIST" format.
-// Header: "FULFILLMENT PICK LIST / ORDER #A6489-4665"
-// SHIP TO block with labeled fields (Name / Address / City / Country / Phone / Email)
-// Product table: product name line, SKU: line, then qty as a plain integer.
+// Supports multi-page PDFs (one order per page).
+// Two field layouts exist:
+//   Format A: "Name Karina Christensen"  (label + value on same line)
+//   Format B: "Andira Stöwesand\nName"   (value on line before standalone label)
 
 const COUNTRY_CODES = {
   denmark: 'DK', 'united states': 'US', usa: 'US', 'united kingdom': 'GB',
@@ -9,36 +10,52 @@ const COUNTRY_CODES = {
   austria: 'AT', switzerland: 'CH', sweden: 'SE', norway: 'NO', finland: 'FI',
   poland: 'PL', portugal: 'PT', belgium: 'BE', ireland: 'IE', australia: 'AU',
   canada: 'CA', 'new zealand': 'NZ', japan: 'JP', 'south korea': 'KR',
+  malta: 'MT', zimbabwe: 'ZW', 'south africa': 'ZA', brazil: 'BR', mexico: 'MX',
 };
 
 function countryCode(name) {
-  return COUNTRY_CODES[String(name || '').trim().toLowerCase()] || String(name || '').trim().toUpperCase().slice(0, 2);
+  return COUNTRY_CODES[String(name || '').trim().toLowerCase()]
+    || String(name || '').trim().toUpperCase().slice(0, 2);
 }
 
-// The PDF renders the heading with spaced-out letters: "F U L F I L L M E N T P I C K L I S T"
+// Collapse spaced-out uppercase WORDS: "F U L F I L L M E N T" → "FULFILLMENT"
+// Uses a word-boundary approach so spaces BETWEEN spaced words are preserved.
+function _collapseWord(m) { return m.replace(/ /g, ''); }
 function _collapse(text) {
-  return text.replace(/\b([A-Z])\s+(?=[A-Z]\b)/g, '$1');
+  // Match sequences of single uppercase letters each followed by a space (2+ times), then one more
+  // Split the spaced heading into individual words by detecting the gap between words
+  // (a spaced word ends when the inter-letter gap is not a single space, i.e. consecutive pattern breaks)
+  // Simpler: replace any run of "X " where X is a single uppercase letter and what follows is also "X "
+  return text.replace(/\b([A-Z] )+[A-Z]\b/g, _collapseWord);
 }
 
 export function detect(text) {
-  const t = _collapse(text);
-  return /FULFILLMENT\s*PICK\s*LIST/i.test(t) && /PURITA\s+PEPTIDES/i.test(t);
+  // Match the spaced heading "F U L F I L L M E N T..." or already-collapsed form
+  return /F[\s]?U[\s]?L[\s]?F[\s]?I[\s]?L[\s]?L[\s]?M[\s]?E[\s]?N[\s]?T/i.test(text)
+    && /PURITA\s+PEPTIDES/i.test(text);
 }
 
-export function parse(rawInput) {
-  const text = _collapse(rawInput);
-  const lines = text.split(/\r?\n/).map((l) => l.trim());
+function parseSection(raw) {
+  const text = _collapse(raw);
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
-  // Order ID: "ORDER #A6489-4665"
   const idMatch = text.match(/ORDER\s+#([A-Z0-9]+-[A-Z0-9]+)/i);
   if (!idMatch) return null;
   const orderId = idMatch[1];
 
-  // Labeled field helper
-  const field = (key) => {
-    const m = text.match(new RegExp(`^${key}\\s+(.+)$`, 'im'));
-    return m ? m[1].trim() : '';
-  };
+  // Extract a labeled field — handles both formats:
+  //   A: "Label value..."  — label and value on same line, separated by spaces/tabs only (not newline)
+  //   B: "<value>\nLabel"  — value is the previous non-empty line before standalone label
+  function field(key) {
+    // Format A: label followed by value on same line ([ \t]+ ensures we don't cross line boundaries)
+    const mA = text.match(new RegExp(`^${key}[ \\t]+(.+)$`, 'im'));
+    if (mA) return mA[1].trim();
+    // Format B: standalone label, value is the previous non-empty line
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i] === key) return lines[i - 1];
+    }
+    return '';
+  }
 
   const name = field('Name');
   const addressRaw = field('Address');
@@ -47,19 +64,18 @@ export function parse(rawInput) {
   const phone = field('Phone').replace(/[^0-9+]/g, '');
   const email = field('Email');
 
-  // line1 = first comma-delimited segment; postcode = first 4-5 digit run
   const addrParts = addressRaw.split(',').map((s) => s.trim());
   const line1 = addrParts[0] || '';
-  const postcodeMatch = addressRaw.match(/\b(\d{4,5})\b/);
+  const postcodeMatch = addressRaw.match(/\b(\d{4,6})\b/);
   const postcode = postcodeMatch ? postcodeMatch[1] : '';
 
-  // Products between "CHECK PRODUCT" header and footer line
+  // Products between CHECK PRODUCT header and PURITA PEPTIDES footer
   const checkIdx = lines.findIndex((l) => /^CHECK\s+PRODUCT/i.test(l));
   const footerIdx = lines.findIndex((l) => /PURITA\s+PEPTIDES\s+INTERNAL/i.test(l));
   const prodLines = lines.slice(
     checkIdx >= 0 ? checkIdx + 1 : 0,
     footerIdx > checkIdx ? footerIdx : undefined,
-  ).filter(Boolean);
+  );
 
   const productLines = [];
   let i = 0;
@@ -78,9 +94,7 @@ export function parse(rawInput) {
         i += 1;
       }
       productLines.push(`${qty} x ${productName}`);
-    } else {
-      i += 1;
-    }
+    } else { i += 1; }
   }
 
   const productText = productLines[0]
@@ -90,19 +104,24 @@ export function parse(rawInput) {
   return {
     source: 'purita',
     orderId,
-    recipient: {
-      name,
-      line1,
-      line2: '',
-      city,
-      state: '',
-      postcode,
-      country: countryCode(countryRaw),
-      phone,
-      email,
-    },
+    recipient: { name, line1, line2: '', city, state: '', postcode,
+      country: countryCode(countryRaw), phone, email },
     productText,
     productLines,
-    rawText: text,
+    rawText: raw,
   };
+}
+
+export function parse(rawInput) {
+  // Split on the spaced heading in the original raw text so each page becomes its own section
+  const sections = rawInput.split(/(?=F\s+U\s+L\s+F\s+I\s+L\s+L\s+M\s+E\s+N\s+T)/i)
+    .filter((s) => /ORDER\s+#/i.test(s));
+
+  if (sections.length <= 1) {
+    const order = parseSection(rawInput);
+    return order || null;
+  }
+
+  const orders = sections.map((sec) => parseSection(sec)).filter(Boolean);
+  return { multi: true, orders };
 }
