@@ -298,4 +298,19 @@ describe('PDF parsers', () => {
     expect(o.productLines[1]).toMatch(/^3 x/);
     expect(o.productLines[1]).toMatch(/Retatrutide/i);
   });
+
+  it('parses an urgent PATIENT ORDER PDF text', () => {
+    const orders = dispatch(fixture('urgent.txt'));
+    expect(orders).toHaveLength(1);
+    const o = orders[0];
+    expect(o.source).toBe('urgent');
+    expect(o.recipient.name).toBe('Elaine Sandoval');
+    expect(o.recipient.line1).toBe('10328 Kristen Park Dr');
+    expect(o.recipient.city).toBe('Orlando');
+    expect(o.recipient.state).toBe('Florida');
+    expect(o.recipient.postcode).toBe('32832');
+    expect(o.recipient.country).toBe('US');
+    expect(o.recipient.phone).toBe('+19548173809');
+    expect(o.productText).toMatch(/Pomalidomide/i);
+  });
 });

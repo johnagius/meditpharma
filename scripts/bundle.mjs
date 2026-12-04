@@ -27,6 +27,7 @@ const MODULE_ORDER = [
   'parsers/pdms.js',
   'parsers/purita.js',
   'parsers/secil.js',
+  'parsers/urgent.js',
   'parsers/index.js',
   'app.js',
 ];
@@ -52,6 +53,7 @@ const NAMESPACES = {
   'parsers/pdms.js': 'ParserPdms',
   'parsers/purita.js': 'ParserPurita',
   'parsers/secil.js': 'ParserSecil',
+  'parsers/urgent.js': 'ParserUrgent',
   'parsers/index.js': 'ParserIndex',
   'app.js': 'AppModule',
 };
@@ -88,6 +90,7 @@ const IMPORT_TO_NS = {
   './pdms.js': 'ParserPdms',
   './purita.js': 'ParserPurita',
   './secil.js': 'ParserSecil',
+  './urgent.js': 'ParserUrgent',
 };
 
 function transform(source) {

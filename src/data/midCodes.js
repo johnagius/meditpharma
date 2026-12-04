@@ -9,6 +9,7 @@ export const PRODUCTS = [
 
   // ── Peptides (research / compounded) ────────────────────────────────────
   { key: 'retatrutide', label: 'Retatrutide', mid: '', country: '', patterns: [/retatrutide/i, /RETA\s*Peptide/i] },
+  { key: 'pomalidomide', label: 'Pomalidomide (Pomalyst/Imnovid)', mid: '', country: 'DE', patterns: [/pomalidomide/i, /pomalyst/i, /imnovid/i] },
   { key: 'ghkcu', label: 'GHK-Cu', mid: '', country: '', patterns: [/GHK[-\s]?Cu/i] },
   { key: 'nadplus', label: 'NAD+', mid: '', country: '', patterns: [/\bNAD\+/i, /\bNAD\b/] },
 

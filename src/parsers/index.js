@@ -6,6 +6,7 @@ import * as occ from './occ.js';
 import * as pdms from './pdms.js';
 import * as purita from './purita.js';
 import * as secil from './secil.js';
+import * as urgent from './urgent.js';
 
 const PARSERS = [
   { name: 'pdms', mod: pdms },
@@ -16,6 +17,7 @@ const PARSERS = [
   { name: 'activa', mod: activa },
   { name: 'secil', mod: secil },
   { name: 'purita', mod: purita },
+  { name: 'urgent', mod: urgent },
 ];
 
 export function dispatch(text) {
@@ -32,4 +34,4 @@ export function dispatch(text) {
   return [];
 }
 
-export { activa, dh, k2, k2packing, occ, pdms, purita, secil };
+export { activa, dh, k2, k2packing, occ, pdms, purita, secil, urgent };
