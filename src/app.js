@@ -7,7 +7,6 @@ import {
 import { HS_CODES, builtinSeedHsCodes, activeHsList } from './data/hsCodes.js';
 import { buildFileName } from './excelExporter.js';
 import { HEADER_ROW, buildRow } from './buildRow.js';
-import { ROW_CONSTANTS } from './data/columns.js';
 import {
   TRACKING_HEADERS,
   TRACKING_KEYS,
@@ -200,7 +199,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   // Proportional column widths (%): a leading select checkbox column, then one
   // per TRACKING_HEADERS entry (no per-row Actions column — actions live in the
   // toolbar above each table).
-  const TRACKING_SELECT_WIDTH = 2.5;
+  const TRACKING_SELECT_WIDTH = 3;
   // Widths align with TRACKING_HEADERS. "Delivered on" (index 11) is wider so the
   // date is readable; the columns after it are a touch narrower to make room.
   const TRACKING_COL_WIDTHS = [5, 6, 6, 6, 8, 4, 10, 7, 6, 7, 7, 10, 6, 7, 7, 6, 4, 6, 5, 5, 5, 4, 6];
@@ -316,18 +315,12 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   };
 
   // ── Column layout: resize + reorder + persistence ─────────────────────────
-  // Schema fingerprint — if TRACKING_KEYS changes, all saved layouts are stale and discarded.
-  const _COL_SCHEMA = TRACKING_KEYS.join(',');
   const _COL_LS = (k) => '_trk_col_' + k;
   function _loadColLayout(viewKey) {
-    try {
-      const raw = JSON.parse(localStorage.getItem(_COL_LS(viewKey)) || 'null');
-      if (!raw || raw._schema !== _COL_SCHEMA) return null;
-      return raw;
-    } catch { return null; }
+    try { return JSON.parse(localStorage.getItem(_COL_LS(viewKey)) || 'null'); } catch { return null; }
   }
   function _saveColLayout(viewKey, layout) {
-    try { localStorage.setItem(_COL_LS(viewKey), JSON.stringify({ ...layout, _schema: _COL_SCHEMA })); } catch {}
+    try { localStorage.setItem(_COL_LS(viewKey), JSON.stringify(layout)); } catch {}
   }
   function _resetColLayout(viewKey) {
     try { localStorage.removeItem(_COL_LS(viewKey)); } catch {}
@@ -552,118 +545,12 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  // Returns the user-selected ship date (from date picker or weekday dropdown), or today.
-  function getShipDate() {
-    const dateInput = document.getElementById('ship-date-input');
-    const daySelect = document.getElementById('ship-day-select');
-    if (dateInput && dateInput.value) {
-      const [y, m, d] = dateInput.value.split('-').map(Number);
-      return new Date(y, m - 1, d);
-    }
-    if (daySelect && daySelect.value) {
-      const dayMap = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5 };
-      const target = dayMap[daySelect.value];
-      if (target != null) {
-        const now = new Date();
-        const cur = now.getDay(); // 0=Sun
-        let diff = target - cur;
-        if (diff <= 0) diff += 7;
-        const ship = new Date(now);
-        ship.setDate(now.getDate() + diff);
-        return ship;
-      }
-    }
-    return new Date();
-  }
-
-  // Sync weekday dropdown → date input and vice-versa.
-  (function wireShipDatePicker() {
-    const dateInput = document.getElementById('ship-date-input');
-    const daySelect = document.getElementById('ship-day-select');
-    if (!dateInput || !daySelect) return;
-    daySelect.addEventListener('change', () => {
-      if (!daySelect.value) { dateInput.value = ''; return; }
-      const d = getShipDate();
-      dateInput.value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    });
-    dateInput.addEventListener('change', () => {
-      if (!dateInput.value) { daySelect.value = ''; return; }
-      const [y, m, day] = dateInput.value.split('-').map(Number);
-      const dow = new Date(y, m - 1, day).getDay();
-      const valMap = { 1:'mon',2:'tue',3:'wed',4:'thu',5:'fri' };
-      daySelect.value = valMap[dow] || '';
-    });
-  })();
-
-  // ---- Bulk edit controls ----
-  const bulkControls = document.getElementById('bulk-controls');
-  const bulkWeightInput = document.getElementById('bulk-weight-input');
-  const btnBulkWeight = document.getElementById('btn-bulk-weight');
-  const btnRandCustoms = document.getElementById('btn-rand-customs');
-
-  const PKG_WEIGHT_COL = headers.indexOf('packageWeight');
-  const COMM_WEIGHT_COL = headers.indexOf('commodityWeight');
-  const CUSTOMS_VAL_COL = headers.indexOf('customsValue');
-
-  function showBulkControls() {
-    const bc = document.getElementById('bulk-controls');
-    if (bc) bc.style.display = orders.length ? '' : 'none';
-  }
-
-  if (btnBulkWeight) {
-    btnBulkWeight.addEventListener('click', () => {
-      const w = parseFloat(bulkWeightInput && bulkWeightInput.value);
-      if (!w || w <= 0) return;
-      const wStr = String(w);
-      orders.forEach((o) => {
-        if (!o.cells) return;
-        if (PKG_WEIGHT_COL >= 0) o.cells[PKG_WEIGHT_COL] = wStr;
-        if (COMM_WEIGHT_COL >= 0) o.cells[COMM_WEIGHT_COL] = wStr;
-      });
-      // Refresh all fval elements showing these columns
-      document.querySelectorAll('.fval[data-col-idx]').forEach((el) => {
-        const idx = parseInt(el.dataset.colIdx, 10);
-        if (idx === PKG_WEIGHT_COL || idx === COMM_WEIGHT_COL) el.textContent = wStr;
-      });
-      setStatus(`Package weight set to ${wStr} KGS for all ${orders.length} orders.`, 'ok');
-    });
-  }
-
-  if (btnRandCustoms) {
-    btnRandCustoms.addEventListener('click', () => {
-      orders.forEach((o) => {
-        if (!o.cells) return;
-        const qty = parseInt(o.cells[headers.indexOf('commodityQuantity')], 10) || 1;
-        // Total customs value: random 90–105, scaled so per-unit makes sense
-        // but total always stays in 90–105 range
-        const val = Math.floor(Math.random() * 16) + 90; // 90–105
-        const valStr = String(val);
-        if (CUSTOMS_VAL_COL >= 0) o.cells[CUSTOMS_VAL_COL] = valStr;
-      });
-      document.querySelectorAll('.fval[data-col-idx]').forEach((el) => {
-        const idx = parseInt(el.dataset.colIdx, 10);
-        if (idx === CUSTOMS_VAL_COL) {
-          const orderIdx = [...document.querySelectorAll('.card')].indexOf(el.closest('.card'));
-          if (orderIdx >= 0 && orders[orderIdx]) el.textContent = orders[orderIdx].cells[CUSTOMS_VAL_COL];
-        }
-      });
-      setStatus(`Customs values randomized (90–105) for ${orders.length} orders.`, 'ok');
-    });
-  }
-
   downloadBtn.addEventListener('click', () => {
     if (!orders.length) return;
     // Use each row's editable `cells` (kept in sync with inline edits and what
     // is saved to D1); fall back to a fresh buildRow for any row without them.
-    const shipD = getShipDate();
-    const shipDateStr = `${shipD.getFullYear()}${String(shipD.getMonth()+1).padStart(2,'0')}${String(shipD.getDate()).padStart(2,'0')}`;
-    const shipDateIdx = headers.indexOf('shipDate');
-    const rows = orders.map((o, i) => {
-      const cells = (o.cells || buildRow({ recipient: o.recipient, product: o.product }, i)).slice();
-      if (shipDateIdx >= 0) cells[shipDateIdx] = shipDateStr;
-      return cells;
-    });
-    downloadCells(rows, buildFileName(orders.length, shipD), setStatus);
+    const rows = orders.map((o, i) => o.cells || buildRow({ recipient: o.recipient, product: o.product }, i));
+    downloadCells(rows, buildFileName(orders.length), setStatus);
   });
 
   function setStatus(msg, level = '') {
@@ -688,23 +575,16 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     const today = new Date();
     for (const file of pdfs) {
       try {
-        const text = await readPdfText(file, pdfjsLib, { onProgress: (msg) => setStatus(msg) });
+        const text = await readPdfText(file, pdfjsLib);
         const parsed = dispatch(text);
         if (!parsed.length) {
           setStatus(`${file.name}: format not recognised.`, 'err');
           continue;
         }
         for (const order of parsed) {
-          // For multi-slip parsers (k2packing) the whole-PDF fallback picks up
-          // products from OTHER slips in the same file — don't use it.
-          const isMultiSlip = order.source === 'k2packing';
-          const productTextForDetect = order.productText
-            || (order.productLines && order.productLines[0]) || '';
-          const product = detect(productTextForDetect) || (!isMultiSlip ? detect(text) : null);
+          const product = detect(order.productText) || detect(text);
           const md = detectMerchant(text, { source: order.source, learned: learnedPatterns, merchants: merchantNames() });
-          // Use slipId (packing-slip number) when present — it is unique per
-          // shipment even when multiple slips share the same order number.
-          const dedupKey = `${hashText(text)}|${order.slipId || order.orderId || (order.recipient && order.recipient.name) || ''}`;
+          const dedupKey = `${hashText(text)}|${order.orderId || (order.recipient && order.recipient.name) || ''}`;
           // Skip an identical order already loaded this session (no dup cards).
           if (orders.some((o) => o.dedupKey === dedupKey)) { skipped += 1; continue; }
           orders.push({
@@ -796,11 +676,6 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       // Keep an editable copy of the row so inline edits persist into both the
       // export and what gets saved to D1. Recomputed when the product changes.
       if (!o.cells) o.cells = buildRow({ recipient: o.recipient, product: o.product, qty: resolveProducts(o)[0]?.qty }, idx, activeHs);
-      // Pad cells saved before new columns were added so selects render correctly.
-      while (o.cells.length < headers.length) {
-        const key = headers[o.cells.length];
-        o.cells.push(ROW_CONSTANTS[key] ?? '');
-      }
       const cells = o.cells;
       const hasResolvedProduct = !!o.product && !!o.product.mid;
 
@@ -941,7 +816,6 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       cards.appendChild(card);
     });
 
-    if (typeof showBulkControls === 'function') showBulkControls();
     const unresolved = orders.filter((o) => !o.product || !o.product.mid).length;
     downloadBtn.disabled = !orders.length;
     summary.innerHTML = orders.length
@@ -982,26 +856,6 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   }
 
   // Small stable string hash (djb2) for content-based de-dup keys.
-  // Strip date fragments that leaked into product names from old parser bugs.
-  // Removes "Apr 30,", "Dec 21,", standalone years "2028", and shipping note continuations.
-  function cleanProductField(val) {
-    if (!val) return val;
-    return String(val)
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => {
-        if (!s) return false;
-        // any token starting with a month abbreviation is a date fragment
-        if (/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i.test(s)) return false;
-        // standalone 4-digit year
-        if (/^\d{4}$/.test(s)) return false;
-        // shipping note continuation
-        if (/^(only\b|do NOT|ship with|parcel force)/i.test(s)) return false;
-        return true;
-      })
-      .join(', ') || val;
-  }
-
   function hashText(str) {
     let h = 5381;
     const s = String(str || '');
@@ -1009,17 +863,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     return (h >>> 0).toString(36);
   }
 
-  // Editable label+value grid for order cells. onEdit(colIdx, text) on input.
-  const PACKAGE_TYPE_OPTIONS = [
-    'FEDEX_PAK', 'FEDEX_ENVELOPE', 'FEDEX_SMALL_BOX', 'FEDEX_MEDIUM_BOX',
-    'FEDEX_LARGE_BOX', 'FEDEX_BOX', 'FEDEX_TUBE', 'YOUR_PACKAGING',
-  ];
-  const SIGNATURE_OPTIONS = [
-    'NO_SIGNATURE_REQUIRED', 'INDIRECT', 'DIRECT', 'ADULT', 'SERVICE_DEFAULT',
-  ];
-  const PKG_TYPE_COL = headers.indexOf('packageType');
-  const SIG_TYPE_COL = headers.indexOf('signatureOptionType');
-
+  // Editable label+value grid for the 52 cells. onEdit(colIdx, text) on input.
   function buildFieldGrid(cells, onEdit) {
     const grid = document.createElement('div');
     grid.className = 'fields';
@@ -1030,41 +874,13 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       label.className = 'flabel';
       label.textContent = humanizeHeader(headers[colIdx]);
       field.appendChild(label);
-
-      const selectConfig = colIdx === PKG_TYPE_COL
-        ? { options: PACKAGE_TYPE_OPTIONS, def: 'FEDEX_PAK' }
-        : colIdx === SIG_TYPE_COL
-        ? { options: SIGNATURE_OPTIONS, def: 'NO_SIGNATURE_REQUIRED' }
-        : null;
-
-      if (selectConfig) {
-        const sel = document.createElement('select');
-        sel.className = 'fval';
-        sel.dataset.colIdx = colIdx;
-        sel.style.cssText = 'font-size:11px;padding:2px 3px;border:1px solid var(--border);border-radius:3px;background:var(--bg);color:var(--fg);width:100%';
-        selectConfig.options.forEach((opt) => {
-          const o = document.createElement('option');
-          o.value = opt; o.textContent = opt;
-          if (opt === (value || selectConfig.def)) o.selected = true;
-          sel.appendChild(o);
-        });
-        if (value && !selectConfig.options.includes(value)) {
-          const o = document.createElement('option');
-          o.value = value; o.textContent = value; o.selected = true;
-          sel.insertBefore(o, sel.firstChild);
-        }
-        sel.addEventListener('change', () => onEdit(colIdx, sel.value));
-        field.appendChild(sel);
-      } else {
-        const val = document.createElement('div');
-        val.className = 'fval';
-        val.setAttribute('contenteditable', 'true');
-        val.dataset.colIdx = colIdx;
-        val.textContent = value;
-        val.addEventListener('input', () => onEdit(colIdx, val.textContent));
-        field.appendChild(val);
-      }
-
+      const val = document.createElement('div');
+      val.className = 'fval';
+      val.setAttribute('contenteditable', 'true');
+      val.dataset.colIdx = colIdx;
+      val.textContent = value;
+      val.addEventListener('input', () => onEdit(colIdx, val.textContent));
+      field.appendChild(val);
       grid.appendChild(field);
     });
     return grid;
@@ -2161,7 +1977,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   }
 
   async function buildTrackingFromOrders() {
-    const today = getShipDate();
+    const today = new Date();
     const prefix = dateCompact4(today);
 
     // PDMS PDFs carry no order number — generate ddmmyyyy-N, continuing from any
@@ -3366,7 +3182,6 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       const saved = await store.list();
       savedTrackingRows = saved.map((s) => ({
         ...s,
-        product: cleanProductField(s.product),
         isoDate: s.isoDate || '',
         deliveredOnIso: s.deliveredOnIso || '',
         _origin: 'db',
@@ -3808,22 +3623,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
         for (const s of builtinSeedProducts()) { await pStore.save({ ...s, dedupKey: `prod:${s.key}` }); } // eslint-disable-line no-await-in-loop
         products = await pStore.list();
       }
-      if (products.length) {
-        // Always apply the latest built-in mid/country/name so code changes
-        // take effect immediately without manual re-seeding.
-        const builtinByKey = {};
-        for (const b of builtinSeedProducts()) builtinByKey[b.key] = b;
-        const updated = [];
-        for (const p of products) {
-          const b = builtinByKey[p.key];
-          if (b && (p.mid !== b.mid || p.country !== b.country || p.name !== b.name)) {
-            const merged = { ...p, mid: b.mid, country: b.country, name: b.name, manufacturingCountry: b.manufacturingCountry };
-            updated.push(merged);
-            if (p.id) pStore.update(p.id, merged).catch(() => {}); // eslint-disable-line no-await-in-loop
-          }
-        }
-        productsList = products.map((p) => updated.find((u) => u.id === p.id) || p);
-      }
+      if (products.length) productsList = products;
     } catch { /* keep built-in seed */ }
     try {
       let hs = await hStore.list();
@@ -3954,11 +3754,14 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   // ---- Create Order tab ----
   const CO_COUNTRY_CODES = {
     denmark: 'DK', 'united states': 'US', usa: 'US', 'united kingdom': 'GB',
-    germany: 'DE', france: 'FR', spain: 'ES', italy: 'IT', netherlands: 'NL',
-    austria: 'AT', switzerland: 'CH', sweden: 'SE', norway: 'NO', finland: 'FI',
-    poland: 'PL', portugal: 'PT', belgium: 'BE', ireland: 'IE', australia: 'AU',
-    canada: 'CA', 'new zealand': 'NZ', japan: 'JP', 'south korea': 'KR',
-    malta: 'MT', zimbabwe: 'ZW', 'south africa': 'ZA', brazil: 'BR', mexico: 'MX',
+    uk: 'GB', germany: 'DE', france: 'FR', spain: 'ES', italy: 'IT',
+    netherlands: 'NL', austria: 'AT', switzerland: 'CH', sweden: 'SE',
+    norway: 'NO', finland: 'FI', poland: 'PL', portugal: 'PT', belgium: 'BE',
+    ireland: 'IE', australia: 'AU', canada: 'CA', 'new zealand': 'NZ',
+    japan: 'JP', 'south korea': 'KR', malta: 'MT', zimbabwe: 'ZW',
+    'south africa': 'ZA', brazil: 'BR', mexico: 'MX', israel: 'IL',
+    'united arab emirates': 'AE', uae: 'AE', singapore: 'SG', india: 'IN',
+    china: 'CN', 'hong kong': 'HK', taiwan: 'TW', thailand: 'TH',
   };
 
   function coCountryCode(raw) {
@@ -3967,17 +3770,95 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     return CO_COUNTRY_CODES[s.toLowerCase()] || s.toUpperCase().slice(0, 2) || 'US';
   }
 
+  // Smart text extractor: handles "Label: value", "Label value" (same line),
+  // and common order copy-paste patterns.
+  function coExtractFromText(raw) {
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const text = raw;
+
+    function findLabel(patterns) {
+      for (const p of patterns) {
+        // "Label: value" or "Label : value"
+        const m = text.match(new RegExp(`(?:^|\\n)\\s*${p}\\s*:[ \\t]*(.+)`, 'i'));
+        if (m) return m[1].trim();
+        // "Label value..." on same line (no colon)
+        const m2 = text.match(new RegExp(`(?:^|\\n)\\s*${p}[ \\t]+(.+)`, 'im'));
+        if (m2) return m2[1].trim();
+      }
+      return '';
+    }
+
+    const name = findLabel(['Name', 'Recipient', 'Ship to', 'Customer', 'Full name', 'Contact']);
+    const line1 = findLabel(['Address', 'Street', 'Line ?1', 'Addr']);
+    const line2 = findLabel(['Line ?2', 'Suite', 'Apt', 'Apartment', 'Unit']);
+    const city = findLabel(['City', 'Town']);
+    const state = findLabel(['State', 'Province', 'Region', 'County']);
+    const postcode = findLabel(['ZIP', 'Postcode', 'Post code', 'Postal', 'PostalCode']);
+    const countryRaw = findLabel(['Country']);
+    const phone = findLabel(['Phone', 'Tel', 'Mobile', 'Cell']);
+    const email = findLabel(['Email', 'E-mail', 'Mail']);
+    const orderId = findLabel(['Order#?', 'Order ID', 'Reference', 'Ref#?', 'Order no', 'Invoice']);
+
+    // Product lines: look for "Product: X x N" or "Item: X" patterns
+    const productLines = [];
+    const prodRe = /(?:product|item|qty)[\s:]+(.+)/gi;
+    let pm;
+    while ((pm = prodRe.exec(text)) !== null) {
+      const val = pm[1].trim();
+      if (val && !productLines.includes(val)) productLines.push(val);
+    }
+    // Also look for "2 x ProductName" or "ProductName x2" patterns
+    lines.forEach((l) => {
+      if (/^\d+\s*[x×]\s*\S/.test(l) || /\S+.*\s+[x×]\s*\d+/.test(l)) {
+        if (!productLines.includes(l)) productLines.push(l);
+      }
+    });
+
+    return {
+      name, line1, line2, city, state, postcode,
+      country: coCountryCode(countryRaw) || '',
+      phone: phone.replace(/[^0-9+\s()-]/g, ''),
+      email, orderId,
+      productLines: productLines.slice(0, 6),
+    };
+  }
+
   function initCreateOrder() {
+    // Expose a minimal API for inline onclick attributes in the HTML
+    window.CO = { setMode };
+
     const productsEl = document.getElementById('co-products');
-    const addProductBtn = document.getElementById('co-add-product');
     const submitBtn = document.getElementById('co-submit');
     const clearBtn = document.getElementById('co-clear');
     const statusEl = document.getElementById('co-status');
+    const parseTextBtn = document.getElementById('co-parse-text');
+    const addProductBtn = document.getElementById('co-add-product');
+    const pdfFileInput = document.getElementById('co-pdf-file');
+    const pdfZone = document.getElementById('co-pdf-zone');
+    const pdfStatus = document.getElementById('co-pdf-status');
+    const pasteZone = document.getElementById('co-paste-zone');
+    const pasteText = document.getElementById('co-paste-text');
+    const previewPanel = document.getElementById('co-preview-panel');
+    const previewBody = document.getElementById('co-preview-body');
 
     function coStatus(msg, level) {
       if (!statusEl) return;
       statusEl.textContent = msg;
-      statusEl.style.color = level === 'err' ? 'var(--red)' : level === 'ok' ? 'var(--grn)' : 'var(--text-dim)';
+      statusEl.style.color = level === 'err' ? 'var(--red, #e55)' : level === 'ok' ? 'var(--grn, #4ade80)' : 'var(--text-dim)';
+    }
+
+    function setMode(mode) {
+      ['pdf', 'paste', 'manual'].forEach((m) => {
+        const btn = document.getElementById(`co-mode-${m}`);
+        if (btn) btn.classList.toggle('active', m === mode);
+      });
+      if (pdfZone) pdfZone.classList.toggle('hidden', mode !== 'pdf');
+      if (pasteZone) pasteZone.classList.toggle('hidden', mode !== 'paste');
+      // Manual form is always visible; just focus the first field in manual mode
+      if (mode === 'manual') {
+        const n = document.getElementById('co-name');
+        if (n) setTimeout(() => n.focus(), 50);
+      }
     }
 
     function addProductLine(name, qty) {
@@ -3991,8 +3872,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       const qtyIn = document.createElement('input');
       qtyIn.type = 'number';
       qtyIn.min = '1';
-      qtyIn.value = qty || '1';
-      qtyIn.style.width = '60px';
+      qtyIn.value = String(qty || 1);
       const rem = document.createElement('button');
       rem.type = 'button';
       rem.className = 'co-remove';
@@ -4004,37 +3884,136 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       productsEl.appendChild(row);
     }
 
+    function getVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+    function setVal(id, v) { const el = document.getElementById(id); if (el && v) el.value = v; }
+
+    function fillFormFromExtracted(ex) {
+      setVal('co-orderid', ex.orderId);
+      setVal('co-name', ex.name);
+      setVal('co-line1', ex.line1);
+      setVal('co-line2', ex.line2);
+      setVal('co-city', ex.city);
+      setVal('co-state', ex.state);
+      setVal('co-postcode', ex.postcode);
+      setVal('co-country', ex.country);
+      setVal('co-phone', ex.phone);
+      setVal('co-email', ex.email);
+      if (productsEl && ex.productLines && ex.productLines.length) {
+        productsEl.innerHTML = '';
+        ex.productLines.forEach((pl) => {
+          const qtyM = pl.match(/^(\d+)\s*[x×]\s*(.+)/i);
+          if (qtyM) addProductLine(qtyM[2].trim(), parseInt(qtyM[1], 10));
+          else addProductLine(pl, 1);
+        });
+      }
+    }
+
+    function showPreview(ex) {
+      if (!previewPanel || !previewBody) return;
+      const rows = [
+        ['Name', ex.name], ['Address', ex.line1], ['Line 2', ex.line2],
+        ['City', ex.city], ['State', ex.state], ['Postcode', ex.postcode],
+        ['Country', ex.country], ['Phone', ex.phone], ['Email', ex.email],
+        ['Order ID', ex.orderId],
+      ].filter(([, v]) => v);
+      if (ex.productLines && ex.productLines.length) {
+        rows.push(['Products', ex.productLines.join('; ')]);
+      }
+      previewBody.innerHTML = rows.map(([k, v]) =>
+        `<div class="pv-row"><span class="pv-key">${k}</span><span class="pv-val">${v}</span></div>`
+      ).join('');
+      previewPanel.style.display = '';
+    }
+
     function clearForm() {
       ['co-orderid', 'co-name', 'co-line1', 'co-line2', 'co-city',
         'co-state', 'co-postcode', 'co-country', 'co-phone', 'co-email'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
+        const el = document.getElementById(id); if (el) el.value = '';
       });
       if (productsEl) productsEl.innerHTML = '';
+      if (pasteText) pasteText.value = '';
+      if (previewPanel) previewPanel.style.display = 'none';
       coStatus('');
+      addProductLine('', 1);
     }
 
-    function getVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+    // PDF processing in this tab: parse and populate form (single order)
+    // or add directly to queue (multi-order)
+    async function processPdfFile(file) {
+      if (!file || !/\.pdf$/i.test(file.name)) return;
+      if (pdfStatus) { pdfStatus.textContent = `Reading ${file.name}…`; pdfStatus.style.color = ''; }
+      try {
+        const text = await readPdfText(file, pdfjsLib);
+        const parsed = dispatch(text);
+        if (!parsed.length) {
+          // Fallback: treat raw text as paste and extract fields
+          const ex = coExtractFromText(text);
+          fillFormFromExtracted(ex);
+          showPreview(ex);
+          if (pdfStatus) { pdfStatus.textContent = 'Format not recognised — fields extracted, please review.'; pdfStatus.style.color = 'var(--warn, #fbbf24)'; }
+          setMode('manual');
+          return;
+        }
+        if (parsed.length === 1) {
+          // Single order: populate form for review
+          const o = parsed[0];
+          const ex = {
+            orderId: o.orderId || '',
+            name: o.recipient?.name || '',
+            line1: o.recipient?.line1 || '',
+            line2: o.recipient?.line2 || '',
+            city: o.recipient?.city || '',
+            state: o.recipient?.state || '',
+            postcode: o.recipient?.postcode || '',
+            country: o.recipient?.country || '',
+            phone: o.recipient?.phone || '',
+            email: o.recipient?.email || '',
+            productLines: o.productLines || (o.productText ? [o.productText] : []),
+          };
+          fillFormFromExtracted(ex);
+          showPreview(ex);
+          if (pdfStatus) { pdfStatus.textContent = `Parsed "${file.name}" — review and click Add to Queue.`; pdfStatus.style.color = 'var(--grn, #4ade80)'; }
+          setMode('manual');
+        } else {
+          // Multi-order: add all directly to queue (same as main drop zone)
+          let added = 0;
+          for (const order of parsed) {
+            const product = detect(order.productText) || detect(text);
+            const dedupKey = `${hashText(text)}|${order.orderId || (order.recipient && order.recipient.name) || ''}`;
+            if (orders.some((o) => o.dedupKey === dedupKey)) continue;
+            orders.push({
+              fileName: file.name, source: order.source, recipient: order.recipient,
+              productText: order.productText, productLines: order.productLines || null,
+              product: product || null, orderId: order.orderId || '',
+              text, dedupKey, merchant: '', merchantVia: '',
+            });
+            added += 1;
+          }
+          renderRows();
+          buildTrackingFromOrders().then(() => renderAllTracking()).catch(() => {});
+          if (pdfStatus) { pdfStatus.textContent = `${added} order(s) from "${file.name}" added to queue.`; pdfStatus.style.color = 'var(--grn, #4ade80)'; }
+          coStatus(`${added} order(s) added from PDF.`, 'ok');
+          activateTab('panel-builder');
+        }
+      } catch (err) {
+        if (pdfStatus) { pdfStatus.textContent = `Error: ${err.message}`; pdfStatus.style.color = 'var(--red, #e55)'; }
+      }
+    }
 
     function handleSubmit() {
       const name = getVal('co-name');
       if (!name) { coStatus('Recipient name is required.', 'err'); return; }
 
       const orderId = getVal('co-orderid') || `MANUAL-${Date.now()}`;
-      const countryRaw = getVal('co-country');
       const recipient = {
         name,
-        line1: getVal('co-line1'),
-        line2: getVal('co-line2'),
-        city: getVal('co-city'),
-        state: getVal('co-state'),
+        line1: getVal('co-line1'), line2: getVal('co-line2'),
+        city: getVal('co-city'), state: getVal('co-state'),
         postcode: getVal('co-postcode'),
-        country: coCountryCode(countryRaw) || 'US',
-        phone: getVal('co-phone'),
-        email: getVal('co-email'),
+        country: coCountryCode(getVal('co-country')) || 'US',
+        phone: getVal('co-phone'), email: getVal('co-email'),
       };
 
-      // Collect product lines
       const productRows = productsEl ? Array.from(productsEl.querySelectorAll('.co-product-row')) : [];
       const productLines = productRows.map((r) => {
         const inputs = r.querySelectorAll('input');
@@ -4043,26 +4022,15 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
         return pname ? `${pqty} x ${pname}` : null;
       }).filter(Boolean);
 
-      const productText = productLines.length
-        ? productLines[0].replace(/^\d+\s*x\s*/i, '')
-        : '';
-
+      const productText = productLines.length ? productLines[0].replace(/^\d+\s*[x×]\s*/i, '') : '';
       const detectedProduct = detect(productText);
-
       const dedupKey = `manual|${orderId}|${name}|${Date.now()}`;
 
       orders.push({
-        fileName: 'manual entry',
-        source: 'manual',
-        recipient,
-        productText,
-        productLines: productLines.length ? productLines : null,
-        product: detectedProduct || null,
-        orderId,
-        text: `${orderId} ${name} ${productText}`,
-        dedupKey,
-        merchant: '',
-        merchantVia: '',
+        fileName: 'manual entry', source: 'manual', recipient,
+        productText, productLines: productLines.length ? productLines : null,
+        product: detectedProduct || null, orderId,
+        text: `${orderId} ${name} ${productText}`, dedupKey, merchant: '', merchantVia: '',
       });
 
       renderRows();
@@ -4072,9 +4040,39 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
       activateTab('panel-builder');
     }
 
+    // Wire events
     if (addProductBtn) addProductBtn.addEventListener('click', () => addProductLine('', 1));
     if (submitBtn) submitBtn.addEventListener('click', handleSubmit);
     if (clearBtn) clearBtn.addEventListener('click', clearForm);
+
+    if (parseTextBtn) {
+      parseTextBtn.addEventListener('click', () => {
+        const raw = pasteText ? pasteText.value : '';
+        if (!raw.trim()) { coStatus('Paste some text first.', 'err'); return; }
+        const ex = coExtractFromText(raw);
+        fillFormFromExtracted(ex);
+        showPreview(ex);
+        setMode('manual');
+        coStatus('Fields extracted — review and click Add to Queue.', 'ok');
+      });
+    }
+
+    if (pdfFileInput) {
+      pdfFileInput.addEventListener('change', () => {
+        if (pdfFileInput.files[0]) processPdfFile(pdfFileInput.files[0]);
+      });
+    }
+
+    // Drag-and-drop on the PDF zone
+    if (pdfZone) {
+      pdfZone.addEventListener('dragover', (e) => { e.preventDefault(); pdfZone.classList.add('drag-over'); });
+      pdfZone.addEventListener('dragleave', () => pdfZone.classList.remove('drag-over'));
+      pdfZone.addEventListener('drop', (e) => {
+        e.preventDefault(); pdfZone.classList.remove('drag-over');
+        const f = e.dataTransfer && e.dataTransfer.files[0];
+        if (f) processPdfFile(f);
+      });
+    }
 
     // Start with one empty product line
     addProductLine('', 1);
