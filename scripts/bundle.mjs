@@ -259,6 +259,7 @@ ${css}
     <button class="sec-tab" id="tab-merchants" data-panel="panel-merchants" type="button">🏪 Merchants</button>
     <button class="sec-tab" id="tab-stock" data-panel="panel-stock" type="button">📦 Stock</button>
     <button class="sec-tab" id="tab-senders" data-panel="panel-senders" type="button">🧑 Senders</button>
+    <button class="sec-tab" id="tab-create" data-panel="panel-create" type="button">✏️ Create Order</button>
   </div>
   <!-- Step 2 sub-tabs (none needed) -->
   <!-- Step 3 sub-tabs (none needed) -->
@@ -607,6 +608,135 @@ ${css}
   </div>
 </section>
 
+<!-- CREATE ORDER -->
+<section class="panel" id="panel-create">
+  <div class="p-toolbar">
+    <span class="p-title">✏️ Create Order</span>
+    <span class="p-hint">Drop a PDF, paste any text, or fill the form — then click Add to Queue</span>
+  </div>
+  <div style="display:flex;height:100%;overflow:hidden">
+
+    <!-- LEFT: input modes -->
+    <div style="flex:1;min-width:0;overflow-y:auto;padding:16px 20px;border-right:1px solid var(--border)">
+
+      <!-- Mode tabs -->
+      <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:7px;overflow:hidden;width:fit-content;margin-bottom:16px">
+        <button id="co-mode-pdf" type="button" class="co-mode-btn active" onclick="CO.setMode('pdf')">📄 Drop PDF</button>
+        <button id="co-mode-paste" type="button" class="co-mode-btn" onclick="CO.setMode('paste')">📋 Paste Text</button>
+        <button id="co-mode-manual" type="button" class="co-mode-btn" onclick="CO.setMode('manual')">🖊 Manual</button>
+      </div>
+
+      <!-- PDF drop zone -->
+      <div id="co-pdf-zone" class="co-zone">
+        <div id="co-pdf-inner" style="display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none">
+          <div style="font-size:36px">📄</div>
+          <div style="font-weight:600;font-size:14px">Drop a PDF order here</div>
+          <div style="font-size:12px;color:var(--text-dim)">or click to browse</div>
+        </div>
+        <input id="co-pdf-file" type="file" accept=".pdf" style="position:absolute;inset:0;opacity:0;cursor:pointer">
+        <div id="co-pdf-status" style="margin-top:10px;font-size:12px;min-height:18px;text-align:center"></div>
+      </div>
+
+      <!-- Paste text zone -->
+      <div id="co-paste-zone" class="co-zone hidden">
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Paste order text in any format</div>
+        <textarea id="co-paste-text" rows="10" style="width:100%;box-sizing:border-box;font-size:12px;font-family:monospace;padding:8px;border:1px solid var(--border);border-radius:5px;background:var(--input-bg,var(--bg));color:var(--text);resize:vertical;min-height:160px" placeholder="Paste anything — email, PDF copy, shipping notice, any format:
+
+Name: John Smith
+Address: 123 Main St
+City: New York
+State: NY
+ZIP: 10001
+Country: US
+Phone: +12125551234
+Email: john@example.com
+Product: Botox 50u x2"></textarea>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+          <button id="co-parse-text" type="button" class="primary" style="font-size:12px">🔍 Extract fields</button>
+          <span style="font-size:11px;color:var(--text-dim)">Fields will fill the form below</span>
+        </div>
+      </div>
+
+      <!-- Format reference (collapsible) -->
+      <details style="margin-top:16px;font-size:12px">
+        <summary style="cursor:pointer;font-weight:700;color:var(--text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em;user-select:none">📐 Accepted formats &amp; field names</summary>
+        <div style="margin-top:8px;background:var(--panel-bg,var(--bg));border:1px solid var(--border);border-radius:6px;padding:12px;font-family:monospace;font-size:11px;line-height:1.9;color:var(--text)">
+          <b>Label: Value</b> (colon separator)<br>
+          Name: Maria Rossi<br>
+          Address / Street / Line1: Via Roma 12<br>
+          Line2 / Suite / Apt: Floor 3<br>
+          City: Rome<br>
+          State / Province / Region: Lazio<br>
+          ZIP / Postcode / Post code: 00100<br>
+          Country: Italy  <i>(or IT)</i><br>
+          Phone / Tel / Mobile: +39 06 1234567<br>
+          Email / E-mail: maria@example.com<br>
+          Order / Order#: ORD-9999<br>
+          Product / Item: Botox 100u x2<br>
+          <br>
+          <b>Purita FULFILLMENT PICK LIST</b> — drop the PDF directly<br>
+          <b>D.H., K2, Activa, PDMS, Secil</b> — drop the PDF directly
+        </div>
+      </details>
+
+      <!-- Manual form (always visible below) -->
+      <div id="co-form" style="margin-top:20px">
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Order details</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 14px">
+          <label class="co-label">Order ID / Reference
+            <input type="text" id="co-orderid" placeholder="auto-generated if blank">
+          </label>
+          <label class="co-label">Recipient Name *
+            <input type="text" id="co-name" placeholder="Full name">
+          </label>
+          <label class="co-label">Street / Address Line 1
+            <input type="text" id="co-line1" placeholder="123 Main St">
+          </label>
+          <label class="co-label">Address Line 2
+            <input type="text" id="co-line2" placeholder="Unit / Suite / Apt">
+          </label>
+          <label class="co-label">City
+            <input type="text" id="co-city" placeholder="City">
+          </label>
+          <label class="co-label">State / Province
+            <input type="text" id="co-state" placeholder="e.g. CA">
+          </label>
+          <label class="co-label">Postcode / ZIP
+            <input type="text" id="co-postcode" placeholder="e.g. 90210">
+          </label>
+          <label class="co-label">Country
+            <input type="text" id="co-country" placeholder="e.g. US or United States">
+          </label>
+          <label class="co-label">Phone
+            <input type="text" id="co-phone" placeholder="+1 212 555 1234">
+          </label>
+          <label class="co-label">Email
+            <input type="text" id="co-email" placeholder="patient@example.com">
+          </label>
+        </div>
+
+        <div style="margin-top:14px">
+          <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Products</div>
+          <div id="co-products" style="display:flex;flex-direction:column;gap:6px"></div>
+          <button id="co-add-product" type="button" style="margin-top:8px;font-size:12px">＋ Add product line</button>
+        </div>
+
+        <div style="margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button id="co-submit" class="primary" type="button" style="font-size:13px;padding:8px 20px">➕ Add to Queue</button>
+          <button id="co-clear" type="button">Clear form</button>
+          <span id="co-status" aria-live="polite" style="font-size:12px"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: live preview (shows after extraction) -->
+    <div id="co-preview-panel" style="width:260px;flex-shrink:0;overflow-y:auto;padding:14px 16px;font-size:12px;display:none">
+      <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Extracted preview</div>
+      <div id="co-preview-body"></div>
+    </div>
+  </div>
+</section>
+
 <!-- STEP 2: AWB CHECKLIST -->
 <section class="panel" id="panel-awb">
   <div class="p-toolbar">
@@ -886,7 +1016,7 @@ ${bundleJs}
   // ── Workflow nav + secondary tabs ──────────────────────────────────────────
   const STEP_MAP = {
     'panel-builder': 1, 'panel-trk-sheet': 1, 'panel-catalog': 1,
-    'panel-merchants': 1, 'panel-stock': 1, 'panel-senders': 1,
+    'panel-merchants': 1, 'panel-stock': 1, 'panel-senders': 1, 'panel-create': 1,
     'panel-awb': 2,
     'panel-today': 3,
     'panel-tracking': 4, 'panel-bymerchant': 4,

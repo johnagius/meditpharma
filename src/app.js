@@ -3751,6 +3751,333 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     if (hsRefresh) hsRefresh.addEventListener('click', loadCatalog);
   }
 
+  // ---- Create Order tab ----
+  const CO_COUNTRY_CODES = {
+    denmark: 'DK', 'united states': 'US', usa: 'US', 'united kingdom': 'GB',
+    uk: 'GB', germany: 'DE', france: 'FR', spain: 'ES', italy: 'IT',
+    netherlands: 'NL', austria: 'AT', switzerland: 'CH', sweden: 'SE',
+    norway: 'NO', finland: 'FI', poland: 'PL', portugal: 'PT', belgium: 'BE',
+    ireland: 'IE', australia: 'AU', canada: 'CA', 'new zealand': 'NZ',
+    japan: 'JP', 'south korea': 'KR', malta: 'MT', zimbabwe: 'ZW',
+    'south africa': 'ZA', brazil: 'BR', mexico: 'MX', israel: 'IL',
+    'united arab emirates': 'AE', uae: 'AE', singapore: 'SG', india: 'IN',
+    china: 'CN', 'hong kong': 'HK', taiwan: 'TW', thailand: 'TH',
+  };
+
+  function coCountryCode(raw) {
+    const s = String(raw || '').trim();
+    if (/^[A-Z]{2}$/.test(s)) return s;
+    return CO_COUNTRY_CODES[s.toLowerCase()] || s.toUpperCase().slice(0, 2) || 'US';
+  }
+
+  // Smart text extractor: handles "Label: value", "Label value" (same line),
+  // and common order copy-paste patterns.
+  function coExtractFromText(raw) {
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const text = raw;
+
+    function findLabel(patterns) {
+      for (const p of patterns) {
+        // "Label: value" or "Label : value"
+        const m = text.match(new RegExp(`(?:^|\\n)\\s*${p}\\s*:[ \\t]*(.+)`, 'i'));
+        if (m) return m[1].trim();
+        // "Label value..." on same line (no colon)
+        const m2 = text.match(new RegExp(`(?:^|\\n)\\s*${p}[ \\t]+(.+)`, 'im'));
+        if (m2) return m2[1].trim();
+      }
+      return '';
+    }
+
+    const name = findLabel(['Name', 'Recipient', 'Ship to', 'Customer', 'Full name', 'Contact']);
+    const line1 = findLabel(['Address', 'Street', 'Line ?1', 'Addr']);
+    const line2 = findLabel(['Line ?2', 'Suite', 'Apt', 'Apartment', 'Unit']);
+    const city = findLabel(['City', 'Town']);
+    const state = findLabel(['State', 'Province', 'Region', 'County']);
+    const postcode = findLabel(['ZIP', 'Postcode', 'Post code', 'Postal', 'PostalCode']);
+    const countryRaw = findLabel(['Country']);
+    const phone = findLabel(['Phone', 'Tel', 'Mobile', 'Cell']);
+    const email = findLabel(['Email', 'E-mail', 'Mail']);
+    const orderId = findLabel(['Order#?', 'Order ID', 'Reference', 'Ref#?', 'Order no', 'Invoice']);
+
+    // Product lines: look for "Product: X x N" or "Item: X" patterns
+    const productLines = [];
+    const prodRe = /(?:product|item|qty)[\s:]+(.+)/gi;
+    let pm;
+    while ((pm = prodRe.exec(text)) !== null) {
+      const val = pm[1].trim();
+      if (val && !productLines.includes(val)) productLines.push(val);
+    }
+    // Also look for "2 x ProductName" or "ProductName x2" patterns
+    lines.forEach((l) => {
+      if (/^\d+\s*[x×]\s*\S/.test(l) || /\S+.*\s+[x×]\s*\d+/.test(l)) {
+        if (!productLines.includes(l)) productLines.push(l);
+      }
+    });
+
+    return {
+      name, line1, line2, city, state, postcode,
+      country: coCountryCode(countryRaw) || '',
+      phone: phone.replace(/[^0-9+\s()-]/g, ''),
+      email, orderId,
+      productLines: productLines.slice(0, 6),
+    };
+  }
+
+  function initCreateOrder() {
+    // Expose a minimal API for inline onclick attributes in the HTML
+    window.CO = { setMode };
+
+    const productsEl = document.getElementById('co-products');
+    const submitBtn = document.getElementById('co-submit');
+    const clearBtn = document.getElementById('co-clear');
+    const statusEl = document.getElementById('co-status');
+    const parseTextBtn = document.getElementById('co-parse-text');
+    const addProductBtn = document.getElementById('co-add-product');
+    const pdfFileInput = document.getElementById('co-pdf-file');
+    const pdfZone = document.getElementById('co-pdf-zone');
+    const pdfStatus = document.getElementById('co-pdf-status');
+    const pasteZone = document.getElementById('co-paste-zone');
+    const pasteText = document.getElementById('co-paste-text');
+    const previewPanel = document.getElementById('co-preview-panel');
+    const previewBody = document.getElementById('co-preview-body');
+
+    function coStatus(msg, level) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.style.color = level === 'err' ? 'var(--red, #e55)' : level === 'ok' ? 'var(--grn, #4ade80)' : 'var(--text-dim)';
+    }
+
+    function setMode(mode) {
+      ['pdf', 'paste', 'manual'].forEach((m) => {
+        const btn = document.getElementById(`co-mode-${m}`);
+        if (btn) btn.classList.toggle('active', m === mode);
+      });
+      if (pdfZone) pdfZone.classList.toggle('hidden', mode !== 'pdf');
+      if (pasteZone) pasteZone.classList.toggle('hidden', mode !== 'paste');
+      // Manual form is always visible; just focus the first field in manual mode
+      if (mode === 'manual') {
+        const n = document.getElementById('co-name');
+        if (n) setTimeout(() => n.focus(), 50);
+      }
+    }
+
+    function addProductLine(name, qty) {
+      if (!productsEl) return;
+      const row = document.createElement('div');
+      row.className = 'co-product-row';
+      const nameIn = document.createElement('input');
+      nameIn.type = 'text';
+      nameIn.placeholder = 'Product name (e.g. Botox 100u)';
+      nameIn.value = name || '';
+      const qtyIn = document.createElement('input');
+      qtyIn.type = 'number';
+      qtyIn.min = '1';
+      qtyIn.value = String(qty || 1);
+      const rem = document.createElement('button');
+      rem.type = 'button';
+      rem.className = 'co-remove';
+      rem.textContent = '✕';
+      rem.addEventListener('click', () => row.remove());
+      row.appendChild(nameIn);
+      row.appendChild(qtyIn);
+      row.appendChild(rem);
+      productsEl.appendChild(row);
+    }
+
+    function getVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+    function setVal(id, v) { const el = document.getElementById(id); if (el && v) el.value = v; }
+
+    function fillFormFromExtracted(ex) {
+      setVal('co-orderid', ex.orderId);
+      setVal('co-name', ex.name);
+      setVal('co-line1', ex.line1);
+      setVal('co-line2', ex.line2);
+      setVal('co-city', ex.city);
+      setVal('co-state', ex.state);
+      setVal('co-postcode', ex.postcode);
+      setVal('co-country', ex.country);
+      setVal('co-phone', ex.phone);
+      setVal('co-email', ex.email);
+      if (productsEl && ex.productLines && ex.productLines.length) {
+        productsEl.innerHTML = '';
+        ex.productLines.forEach((pl) => {
+          const qtyM = pl.match(/^(\d+)\s*[x×]\s*(.+)/i);
+          if (qtyM) addProductLine(qtyM[2].trim(), parseInt(qtyM[1], 10));
+          else addProductLine(pl, 1);
+        });
+      }
+    }
+
+    function showPreview(ex) {
+      if (!previewPanel || !previewBody) return;
+      const rows = [
+        ['Name', ex.name], ['Address', ex.line1], ['Line 2', ex.line2],
+        ['City', ex.city], ['State', ex.state], ['Postcode', ex.postcode],
+        ['Country', ex.country], ['Phone', ex.phone], ['Email', ex.email],
+        ['Order ID', ex.orderId],
+      ].filter(([, v]) => v);
+      if (ex.productLines && ex.productLines.length) {
+        rows.push(['Products', ex.productLines.join('; ')]);
+      }
+      previewBody.innerHTML = rows.map(([k, v]) =>
+        `<div class="pv-row"><span class="pv-key">${k}</span><span class="pv-val">${v}</span></div>`
+      ).join('');
+      previewPanel.style.display = '';
+    }
+
+    function clearForm() {
+      ['co-orderid', 'co-name', 'co-line1', 'co-line2', 'co-city',
+        'co-state', 'co-postcode', 'co-country', 'co-phone', 'co-email'].forEach((id) => {
+        const el = document.getElementById(id); if (el) el.value = '';
+      });
+      if (productsEl) productsEl.innerHTML = '';
+      if (pasteText) pasteText.value = '';
+      if (previewPanel) previewPanel.style.display = 'none';
+      coStatus('');
+      addProductLine('', 1);
+    }
+
+    // PDF processing in this tab: parse and populate form (single order)
+    // or add directly to queue (multi-order)
+    async function processPdfFile(file) {
+      if (!file || !/\.pdf$/i.test(file.name)) return;
+      if (pdfStatus) { pdfStatus.textContent = `Reading ${file.name}…`; pdfStatus.style.color = ''; }
+      try {
+        const text = await readPdfText(file, pdfjsLib);
+        const parsed = dispatch(text);
+        if (!parsed.length) {
+          // Fallback: treat raw text as paste and extract fields
+          const ex = coExtractFromText(text);
+          fillFormFromExtracted(ex);
+          showPreview(ex);
+          if (pdfStatus) { pdfStatus.textContent = 'Format not recognised — fields extracted, please review.'; pdfStatus.style.color = 'var(--warn, #fbbf24)'; }
+          setMode('manual');
+          return;
+        }
+        if (parsed.length === 1) {
+          // Single order: populate form for review
+          const o = parsed[0];
+          const ex = {
+            orderId: o.orderId || '',
+            name: o.recipient?.name || '',
+            line1: o.recipient?.line1 || '',
+            line2: o.recipient?.line2 || '',
+            city: o.recipient?.city || '',
+            state: o.recipient?.state || '',
+            postcode: o.recipient?.postcode || '',
+            country: o.recipient?.country || '',
+            phone: o.recipient?.phone || '',
+            email: o.recipient?.email || '',
+            productLines: o.productLines || (o.productText ? [o.productText] : []),
+          };
+          fillFormFromExtracted(ex);
+          showPreview(ex);
+          if (pdfStatus) { pdfStatus.textContent = `Parsed "${file.name}" — review and click Add to Queue.`; pdfStatus.style.color = 'var(--grn, #4ade80)'; }
+          setMode('manual');
+        } else {
+          // Multi-order: add all directly to queue (same as main drop zone)
+          let added = 0;
+          for (const order of parsed) {
+            const product = detect(order.productText) || detect(text);
+            const dedupKey = `${hashText(text)}|${order.orderId || (order.recipient && order.recipient.name) || ''}`;
+            if (orders.some((o) => o.dedupKey === dedupKey)) continue;
+            orders.push({
+              fileName: file.name, source: order.source, recipient: order.recipient,
+              productText: order.productText, productLines: order.productLines || null,
+              product: product || null, orderId: order.orderId || '',
+              text, dedupKey, merchant: '', merchantVia: '',
+            });
+            added += 1;
+          }
+          renderRows();
+          buildTrackingFromOrders().then(() => renderAllTracking()).catch(() => {});
+          if (pdfStatus) { pdfStatus.textContent = `${added} order(s) from "${file.name}" added to queue.`; pdfStatus.style.color = 'var(--grn, #4ade80)'; }
+          coStatus(`${added} order(s) added from PDF.`, 'ok');
+          activateTab('panel-builder');
+        }
+      } catch (err) {
+        if (pdfStatus) { pdfStatus.textContent = `Error: ${err.message}`; pdfStatus.style.color = 'var(--red, #e55)'; }
+      }
+    }
+
+    function handleSubmit() {
+      const name = getVal('co-name');
+      if (!name) { coStatus('Recipient name is required.', 'err'); return; }
+
+      const orderId = getVal('co-orderid') || `MANUAL-${Date.now()}`;
+      const recipient = {
+        name,
+        line1: getVal('co-line1'), line2: getVal('co-line2'),
+        city: getVal('co-city'), state: getVal('co-state'),
+        postcode: getVal('co-postcode'),
+        country: coCountryCode(getVal('co-country')) || 'US',
+        phone: getVal('co-phone'), email: getVal('co-email'),
+      };
+
+      const productRows = productsEl ? Array.from(productsEl.querySelectorAll('.co-product-row')) : [];
+      const productLines = productRows.map((r) => {
+        const inputs = r.querySelectorAll('input');
+        const pname = inputs[0] ? inputs[0].value.trim() : '';
+        const pqty = inputs[1] ? (parseInt(inputs[1].value, 10) || 1) : 1;
+        return pname ? `${pqty} x ${pname}` : null;
+      }).filter(Boolean);
+
+      const productText = productLines.length ? productLines[0].replace(/^\d+\s*[x×]\s*/i, '') : '';
+      const detectedProduct = detect(productText);
+      const dedupKey = `manual|${orderId}|${name}|${Date.now()}`;
+
+      orders.push({
+        fileName: 'manual entry', source: 'manual', recipient,
+        productText, productLines: productLines.length ? productLines : null,
+        product: detectedProduct || null, orderId,
+        text: `${orderId} ${name} ${productText}`, dedupKey, merchant: '', merchantVia: '',
+      });
+
+      renderRows();
+      buildTrackingFromOrders().then(() => renderAllTracking()).catch(() => {});
+      coStatus(`Order "${orderId}" added to queue.`, 'ok');
+      clearForm();
+      activateTab('panel-builder');
+    }
+
+    // Wire events
+    if (addProductBtn) addProductBtn.addEventListener('click', () => addProductLine('', 1));
+    if (submitBtn) submitBtn.addEventListener('click', handleSubmit);
+    if (clearBtn) clearBtn.addEventListener('click', clearForm);
+
+    if (parseTextBtn) {
+      parseTextBtn.addEventListener('click', () => {
+        const raw = pasteText ? pasteText.value : '';
+        if (!raw.trim()) { coStatus('Paste some text first.', 'err'); return; }
+        const ex = coExtractFromText(raw);
+        fillFormFromExtracted(ex);
+        showPreview(ex);
+        setMode('manual');
+        coStatus('Fields extracted — review and click Add to Queue.', 'ok');
+      });
+    }
+
+    if (pdfFileInput) {
+      pdfFileInput.addEventListener('change', () => {
+        if (pdfFileInput.files[0]) processPdfFile(pdfFileInput.files[0]);
+      });
+    }
+
+    // Drag-and-drop on the PDF zone
+    if (pdfZone) {
+      pdfZone.addEventListener('dragover', (e) => { e.preventDefault(); pdfZone.classList.add('drag-over'); });
+      pdfZone.addEventListener('dragleave', () => pdfZone.classList.remove('drag-over'));
+      pdfZone.addEventListener('drop', (e) => {
+        e.preventDefault(); pdfZone.classList.remove('drag-over');
+        const f = e.dataTransfer && e.dataTransfer.files[0];
+        if (f) processPdfFile(f);
+      });
+    }
+
+    // Start with one empty product line
+    addProductLine('', 1);
+  }
+
   // Initialise the save/tracking sections last and defensively: a failure here
   // must never prevent the upload listeners above from being wired up.
   try {
@@ -3760,6 +4087,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     initCatalog();
     initMerchants();
     initStock();
+    initCreateOrder();
     // Load settings (autosave toggles) + merchants + learned patterns (async).
     loadSettings().then(() => { loadDeliveryStatuses(); renderAllTracking(); }).catch(() => {});
     loadLearnedPatterns().then(loadMerchants).catch(() => {});
