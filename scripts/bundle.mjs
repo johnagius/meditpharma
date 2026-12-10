@@ -1114,7 +1114,7 @@ function _esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
 function _getMaster(){return(window.__appInstance__&&window.__appInstance__.masterRows)||[];}
 function _normStatus(r){const s=String(r.deliveryStatus||'').toLowerCase().trim();if(s==='delivered')return'delivered';if(s==='in transit'||s==='transit')return'transit';if(s==='returned')return'returned';return'pending';}
 function _totalQ(product,qty){return String(qty||'').split(',').reduce((s,q)=>s+(parseInt(q)||1),0);}
-function _normP(p){if(!p)return'';return String(p).replace(/\s+/g,' ').trim().toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());}
+function _normP(p){if(!p)return'';return String(p).replace(/\\s+/g,' ').trim().toLowerCase().replace(/\\b\\w/g,c=>c.toUpperCase());}
 function _fedexUrl(n){return'https://www.fedex.com/apps/fedextrack/?action=track&trackingnumber='+encodeURIComponent(n)+'&cntry_code=us';}
 function _statusBadge(r){const s=_normStatus(r);if(s==='delivered')return'<span style="color:#4ade80;font-weight:700;font-size:11px">✓ Delivered</span>';if(s==='transit')return'<span style="color:#38bdf8;font-weight:700;font-size:11px">🚚 Transit</span>';if(s==='returned')return'<span style="color:#f87171;font-weight:700;font-size:11px">↩ Returned</span>';return'<span style="color:#fbbf24;font-weight:700;font-size:11px">⏳ Pending</span>';}
 function _toast(msg,type){const existing=document.getElementById('_quick-toast');const el=existing||document.createElement('div');if(!existing){el.id='_quick-toast';el.style.cssText='position:fixed;top:12px;right:12px;z-index:9999;padding:9px 16px;border-radius:6px;font-size:12px;font-weight:700;max-width:400px;box-shadow:0 6px 24px #0009;line-height:1.4;display:none';document.body.appendChild(el);}el.textContent=msg;el.style.background=type==='err'?'#7F1D1D':type==='warn'?'#78350F':'#14532D';el.style.border='1px solid '+(type==='err'?'#D42B2B':type==='warn'?'#C97A06':'#18A349')+'55';el.style.color='#fff';el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',3000);}
@@ -1137,8 +1137,8 @@ const AWB=(function(){
   function save(){try{localStorage.setItem('mp_awb_done',JSON.stringify([...done]));}catch(_){}}
   function chkHtml(c){
     const isDone=done.has(c.id);
-    return '<div class="chk-item'+(isDone?' done':'')+'" onclick="AWB.toggle(\''+c.id+'\')">'
-      +'<input type="checkbox" '+(isDone?'checked ':'')+' onclick="event.stopPropagation();AWB.toggle(\''+c.id+'\')">'
+    return '<div class="chk-item'+(isDone?' done':'')+'" onclick="AWB.toggle(\\x27'+c.id+'\\x27)">'
+      +'<input type="checkbox" '+(isDone?'checked ':'')+' onclick="event.stopPropagation();AWB.toggle(\\x27'+c.id+'\\x27)">'
       +'<div style="width:28px;height:28px;border-radius:6px;background:'+(isDone?'rgba(74,222,128,.15)':'var(--border)')+';display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0">'+c.icon+'</div>'
       +'<div class="chk-text"><div class="chk-title" style="'+(isDone?'text-decoration:line-through;color:var(--muted)':'')+'">'+_esc(c.title)+'</div><div class="chk-sub">'+_esc(c.sub)+'</div></div></div>';
   }
@@ -1149,7 +1149,7 @@ const AWB=(function(){
     let html='<div style="max-width:860px">'
       +'<div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:16px">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
-      +'<span style="font-weight:700;font-size:13px">Today\'s progress</span>'
+      +'<span style="font-weight:700;font-size:13px">Today&#39;s progress</span>'
       +'<span style="font-weight:800;font-size:20px;color:'+(pct===100?'#4ade80':'#fbbf24')+'">'+pct+'%</span></div>'
       +'<div class="awb-progress"><div class="awb-progress-fill" style="width:'+pct+'%"></div></div>'
       +'<div style="font-size:11px;color:var(--muted);margin-top:4px">'+done.size+' of '+CHECKS.length+' steps completed &middot; '+orders.length+' order'+(orders.length!==1?'s':'')+' in current batch</div></div>'
@@ -1176,8 +1176,8 @@ const AWB=(function(){
 
 // ── Bulk Tracking ─────────────────────────────────────────────────────────
 const BTRK=(function(){
-  function parseNums(raw){return[...new Set(String(raw||'').split(/[\n\r,;\s]+/).map(s=>s.replace(/[^A-Za-z0-9]/g,'').trim()).filter(s=>s.length>=10&&s.length<=24))];}
-  function detectCarrier(n){if(/^1Z[A-Z0-9]{16}$/.test(n))return'UPS';if(/^\d{10}$/.test(n)&&n[0]==='3')return'DHL';return'FedEx';}
+  function parseNums(raw){return[...new Set(String(raw||'').split(/[\\n\\r,;\\s]+/).map(s=>s.replace(/[^A-Za-z0-9]/g,'').trim()).filter(s=>s.length>=10&&s.length<=24))];}
+  function detectCarrier(n){if(/^1Z[A-Z0-9]{16}$/.test(n))return'UPS';if(/^\\d{10}$/.test(n)&&n[0]==='3')return'DHL';return'FedEx';}
   function trackUrl(n){const c=detectCarrier(n);if(c==='UPS')return'https://www.ups.com/track?tracknum='+n+'&requester=WT/trackdetails';if(c==='DHL')return'https://www.dhl.com/en/express/tracking.html?AWB='+n+'&brand=DHL&country=MT';return _fedexUrl(n);}
   function toggle(){const p=document.getElementById('btrk-panel');if(!p)return;p.classList.toggle('open');if(p.classList.contains('open'))setTimeout(()=>{const ta=document.getElementById('btrk-input');if(ta)ta.focus();},300);}
   function close(){const p=document.getElementById('btrk-panel');if(p)p.classList.remove('open');}
@@ -1187,7 +1187,7 @@ const BTRK=(function(){
     const nums=parseNums(ta.value);
     if(!nums.length){res.innerHTML='<div class="btrk-empty">No valid tracking numbers found — paste numbers above</div>';return;}
     const byTrack=new Map();
-    _getMaster().filter(r=>r.trackingNumber&&r.trackingNumber.length>=10).forEach(r=>byTrack.set(r.trackingNumber.replace(/\s/g,''),r));
+    _getMaster().filter(r=>r.trackingNumber&&r.trackingNumber.length>=10).forEach(r=>byTrack.set(r.trackingNumber.replace(/\\s/g,''),r));
     let del=0,trn=0,pnd=0,ret=0,notFound=0;
     const rows=nums.map(num=>{const r=byTrack.get(num);const status=r?_normStatus(r):'unknown';if(status==='delivered')del++;else if(status==='transit')trn++;else if(status==='returned')ret++;else if(status==='pending')pnd++;else notFound++;return{num,r,status};});
     const summaryPills=[
@@ -1206,7 +1206,7 @@ const BTRK=(function(){
         :status==='returned'?'<span style="color:#f87171;font-weight:700;font-size:11px">↩ Returned</span>'
         :status==='unknown'?'<span style="color:var(--muted);font-weight:700;font-size:11px">? Not found</span>'
         :'<span style="color:#fbbf24;font-weight:700;font-size:11px">⏳ Pending</span>';
-      const statusSel=r?('<select class="btrk-status-sel" onchange="BTRK.updateStatus(\''+_esc(num)+'\',this.value)">'
+      const statusSel=r?('<select class="btrk-status-sel" onchange="BTRK.updateStatus(\\x27'+_esc(num)+'\\x27,this.value)">'
         +'<option value="Pending" '+(_normStatus(r)==='pending'?'selected':'')+'>⏳ Pending</option>'
         +'<option value="In Transit" '+(_normStatus(r)==='transit'?'selected':'')+'>🚚 In Transit</option>'
         +'<option value="Delivered" '+(_normStatus(r)==='delivered'?'selected':'')+'>✓ Delivered</option>'
@@ -1225,7 +1225,7 @@ const BTRK=(function(){
       +'<div class="btrk-results-list">'+rowsHtml+'</div>';
   }
   function updateStatus(trackingNum,newStatus){
-    const r=_getMaster().find(x=>x.trackingNumber&&x.trackingNumber.replace(/\s/g,'')===trackingNum);
+    const r=_getMaster().find(x=>x.trackingNumber&&x.trackingNumber.replace(/\\s/g,'')===trackingNum);
     if(!r){_toast('Tracking number not found in master','warn');return;}
     r.deliveryStatus=newStatus;
     if(newStatus==='Delivered'&&!r.deliveredOn){const d=new Date();r.deliveredOn=String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getFullYear()).slice(-2);}
@@ -1242,10 +1242,10 @@ const BTRK=(function(){
   async function copyResults(){
     const ta=document.getElementById('btrk-input');if(!ta)return;
     const nums=parseNums(ta.value);if(!nums.length){_toast('Nothing to copy','warn');return;}
-    const byTrack=new Map();_getMaster().filter(r=>r.trackingNumber).forEach(r=>byTrack.set(r.trackingNumber.replace(/\s/g,''),r));
-    const hdr='Tracking #\tCarrier\tStatus\tRecipient\tCity\tState\tProduct\tMerchant\tDelivered On\tURL';
-    const lines=nums.map(n=>{const r=byTrack.get(n);return[n,detectCarrier(n),r?r.deliveryStatus:'unknown',r?r.client||'':'',r?r.destCity||'':'',r?r.destState||'':'',r?r.product||'':'',r?r.merchant||'':'',r?r.deliveredOn||'':'',trackUrl(n)].join('\t');});
-    try{await navigator.clipboard.writeText(hdr+'\n'+lines.join('\n'));_toast('✓ Copied '+nums.length+' results to clipboard','ok');}
+    const byTrack=new Map();_getMaster().filter(r=>r.trackingNumber).forEach(r=>byTrack.set(r.trackingNumber.replace(/\\s/g,''),r));
+    const hdr='Tracking #\\tCarrier\\tStatus\\tRecipient\\tCity\\tState\\tProduct\\tMerchant\\tDelivered On\\tURL';
+    const lines=nums.map(n=>{const r=byTrack.get(n);return[n,detectCarrier(n),r?r.deliveryStatus:'unknown',r?r.client||'':'',r?r.destCity||'':'',r?r.destState||'':'',r?r.product||'':'',r?r.merchant||'':'',r?r.deliveredOn||'':'',trackUrl(n)].join('\\t');});
+    try{await navigator.clipboard.writeText(hdr+'\\n'+lines.join('\\n'));_toast('✓ Copied '+nums.length+' results to clipboard','ok');}
     catch(_){_toast('Copy unavailable in this context','warn');}
   }
   return{toggle,close,clear,lookup,openAll,copyResults,updateStatus};
@@ -1593,7 +1593,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       document.querySelectorAll('#tracking-body tr[data-id]').forEach(tr=>{
         const tds=tr.querySelectorAll('td');
         // client is typically in a specific column — grab all text, extract unique names
-        tds.forEach(td=>{const t=td.textContent.trim();if(t&&t.length>1&&t.length<40&&!/^\d/.test(t))clients.add(t);});
+        tds.forEach(td=>{const t=td.textContent.trim();if(t&&t.length>1&&t.length<40&&!/^\\d/.test(t))clients.add(t);});
       });
       // Keep "All Clients" option, rebuild rest
       while(sel.options.length>1)sel.remove(1);
@@ -1691,7 +1691,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     '#ctx-menu .ctx-item.danger:hover{background:#450a0a;color:#fca5a5}',
     '#ctx-menu .ctx-item.success{color:#4ade80}',
     '#ctx-menu .ctx-item.success:hover{background:#052e16;color:#86efac}',
-  ].join('\n');
+  ].join('\\n');
   document.head.appendChild(style);
 
   // Build menu element
@@ -1750,7 +1750,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     // Fallback: find any cell that looks like a tracking number
     for(const td of tr.querySelectorAll('td')){
       const t=(td.querySelector('input')?td.querySelector('input').value:td.textContent).trim();
-      if(/^\d{10,}$/.test(t)||/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(t))return t;
+      if(/^\\d{10,}$/.test(t)||/^[A-Z]{2}\\d{9}[A-Z]{2}$/.test(t))return t;
     }
     return'';
   }
@@ -1810,7 +1810,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   document.getElementById('ctx-copy-row').addEventListener('click',()=>{
     const vals=allCellValues(activeRow);
-    navigator.clipboard.writeText(vals.join('\t')).then(()=>_toast('✓ Row copied to clipboard','ok')).catch(()=>_toast('Copy not available','warn'));
+    navigator.clipboard.writeText(vals.join('\\t')).then(()=>_toast('✓ Row copied to clipboard','ok')).catch(()=>_toast('Copy not available','warn'));
     hide();
   });
 
