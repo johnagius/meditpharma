@@ -2938,7 +2938,7 @@ table.RT tbody tr:hover { background: rgba(56,189,248,.03); }
 
 </main>
 <footer>
-  Meditpharma Pro &middot; runs entirely in your browser &middot; build 2026-12-04 06:43 UTC
+  Meditpharma Pro &middot; runs entirely in your browser &middot; build 2026-12-10 16:34 UTC
 </footer>
 </div>
 <div id="toast" style="display:none"></div>
@@ -7771,6 +7771,34 @@ function createApp({ document, window, pdfjsLib, XLSX }) {
       });
     }
     if (trkSheetFile) trkSheetFile.addEventListener('change', () => uploadTrackingFile(trkSheetFile, TRACK_VIEWS.builder));
+    const trkDlExcel = document.getElementById('btn-trk-dl-excel');
+    if (trkDlExcel) {
+      trkDlExcel.addEventListener('click', () => {
+        if (!trackingRows.length) {
+          setStatusInto(trackingStatus, 'Nothing to download — add or process orders first.', 'warn');
+          return;
+        }
+        const aoa = [TRACKING_HEADERS].concat(trackingRows.map((r) => trackingRowToCells(r)));
+        downloadAoa(aoa, `Tracking_${dateStamp()}_${trackingRows.length}rows.xlsx`, (m, l) => setStatusInto(trackingStatus, m, l));
+      });
+    }
+    const trkSheetDl = document.getElementById('btn-trk-sheet-dl');
+    if (trkSheetDl) {
+      trkSheetDl.addEventListener('click', async () => {
+        const rows = trackingRows.filter((r) => r.orderId);
+        if (!rows.length) {
+          setStatusInto(trackingStatus, 'Nothing to export — process orders first.', 'warn');
+          return;
+        }
+        setStatusInto(trackingStatus, `Exporting ${rows.length} row(s) to Master…`, 'ok');
+        let ok = 0;
+        for (const row of rows) {
+          try { await saveRow(row); ok++; } catch {}
+        }
+        setStatusInto(trackingStatus, `Exported ${ok} row(s) to Master tracking.`, 'ok');
+        await loadSavedRows();
+      });
+    }
     const syncAllBtn = document.getElementById('btn-trk-sync-all');
     if (syncAllBtn) syncAllBtn.addEventListener('click', () => syncAllStatuses(TRACK_VIEWS.builder));
     const savedSyncAllBtn = document.getElementById('btn-saved-trk-sync-all');
