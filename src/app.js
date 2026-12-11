@@ -1220,8 +1220,8 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     });
     if (panelId === 'panel-fedex') loadSavedFedex();
     else if (panelId === 'panel-tracking') loadSavedRows();
-    else if (panelId === 'panel-bymerchant') loadSavedRows().then(renderMerchantSubtabs);
-    else if (panelId === 'panel-today') loadSavedRows();
+    else if (panelId === 'panel-bymerchant') loadSavedRows(bmStatus).then(renderMerchantSubtabs);
+    else if (panelId === 'panel-today') loadSavedRows(todayStatus);
     else if (panelId === 'panel-master') loadMaster();
     else if (panelId === 'panel-stock') loadStock();
     else if (panelId === 'panel-catalog') loadCatalog();
@@ -2274,7 +2274,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
     if (bmPaste) bmPaste.addEventListener('click', () => openPasteModal(TRACK_VIEWS.bymerchant));
     if (bmFile) bmFile.addEventListener('change', () => uploadTrackingFile(bmFile, TRACK_VIEWS.bymerchant));
     if (bmTemplate) bmTemplate.addEventListener('click', () => downloadTrackingTemplate(bmStatus));
-    if (bmRefresh) bmRefresh.addEventListener('click', () => { loadSavedRows().then(renderMerchantSubtabs); });
+    if (bmRefresh) bmRefresh.addEventListener('click', () => { loadSavedRows(bmStatus).then(renderMerchantSubtabs); });
     if (bmDownload) {
       bmDownload.addEventListener('click', () => {
         const rows = filteredRows(TRACK_VIEWS.bymerchant);
@@ -3388,9 +3388,10 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   }
 
   // Loads saved tracking rows into the "Saved Tracking" tab.
-  async function loadSavedRows() {
+  async function loadSavedRows(statusEl) {
     const store = makeStore('rows');
-    const status = (m, l) => setStatusInto(savedTrackStatus, m, l);
+    const statusTarget = statusEl || savedTrackStatus;
+    const status = (m, l) => setStatusInto(statusTarget, m, l);
     let saved;
     try {
       status(`Loading saved rows from ${store.backend === 'd1' ? 'D1' : 'this browser'}…`);
@@ -3486,7 +3487,7 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   function initToday() {
     renderTrackingHeader(TRACK_VIEWS.today);
     wireTrackToolbar(TRACK_VIEWS.today);
-    if (todayRefresh) todayRefresh.addEventListener('click', loadSavedRows);
+    if (todayRefresh) todayRefresh.addEventListener('click', () => loadSavedRows(todayStatus));
     if (todayPromote) todayPromote.addEventListener('click', promoteToMaster);
     if (todayPaste) todayPaste.addEventListener('click', () => openPasteModal(TRACK_VIEWS.today));
     if (todayFile) todayFile.addEventListener('change', () => uploadTrackingFile(todayFile, TRACK_VIEWS.today));
