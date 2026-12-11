@@ -1183,6 +1183,8 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   // ---- Generic status helper ----
   function setStatusInto(el, msg, level = '') {
     if (!el) return;
+    // Clear old messages when a new top-level action starts (no level = info/progress)
+    if (!level) el.innerHTML = '';
     const line = document.createElement('div');
     line.className = `status-line ${level}`;
     line.textContent = msg;
@@ -3389,41 +3391,67 @@ export function createApp({ document, window, pdfjsLib, XLSX }) {
   async function loadSavedRows() {
     const store = makeStore('rows');
     const status = (m, l) => setStatusInto(savedTrackStatus, m, l);
+    let saved;
     try {
       status(`Loading saved rows from ${store.backend === 'd1' ? 'D1' : 'this browser'}…`);
-      const saved = await store.list();
-      savedTrackingRows = saved.map((s) => ({
-        ...s,
-        product: cleanProductField(s.product),
-        isoDate: s.isoDate || '',
-        deliveredOnIso: s.deliveredOnIso || '',
-        _origin: 'db',
-      }));
-      mergeStatusesFromRows(savedTrackingRows);
-      const filled = await backfillMerchants();
-      status(`Loaded ${savedTrackingRows.length} saved row(s)${filled ? `, detected merchant for ${filled}` : ''}.`, 'ok');
-      renderAllTracking();
+      saved = await store.list();
     } catch (err) {
-      status(`Load failed: ${err.message}`, 'err');
+      if (store.backend === 'd1') {
+        status(`D1 unreachable (${err.message}) — loading from browser storage.`, 'warn');
+        try {
+          const local = createStore({ storage: window.localStorage, resource: 'rows' });
+          saved = await local.list();
+        } catch (e2) {
+          status(`Load failed: ${e2.message}`, 'err');
+          return;
+        }
+      } else {
+        status(`Load failed: ${err.message}`, 'err');
+        return;
+      }
     }
+    savedTrackingRows = saved.map((s) => ({
+      ...s,
+      product: cleanProductField(s.product),
+      isoDate: s.isoDate || '',
+      deliveredOnIso: s.deliveredOnIso || '',
+      _origin: 'db',
+    }));
+    mergeStatusesFromRows(savedTrackingRows);
+    const filled = await backfillMerchants();
+    status(`Loaded ${savedTrackingRows.length} saved row(s)${filled ? `, detected merchant for ${filled}` : ''}.`, 'ok');
+    renderAllTracking();
   }
 
   // Loads the Master List (its own table) into memory.
   async function loadMaster() {
     const store = makeStore('master');
     const status = (m, l) => setStatusInto(masterStatus, m, l);
+    let rows;
     try {
       status(`Loading master list from ${store.backend === 'd1' ? 'D1' : 'this browser'}…`);
-      const rows = await store.list();
-      masterRows = rows.map((s) => ({
-        ...s, isoDate: s.isoDate || '', deliveredOnIso: s.deliveredOnIso || '', _origin: 'master',
-      }));
-      mergeStatusesFromRows(masterRows);
-      status(`Loaded ${masterRows.length} master row(s).`, 'ok');
-      renderAllTracking();
+      rows = await store.list();
     } catch (err) {
-      status(`Load failed: ${err.message}`, 'err');
+      if (store.backend === 'd1') {
+        status(`D1 unreachable — loading from browser storage.`, 'warn');
+        try {
+          const local = createStore({ storage: window.localStorage, resource: 'master' });
+          rows = await local.list();
+        } catch (e2) {
+          status(`Load failed: ${e2.message}`, 'err');
+          return;
+        }
+      } else {
+        status(`Load failed: ${err.message}`, 'err');
+        return;
+      }
     }
+    masterRows = rows.map((s) => ({
+      ...s, isoDate: s.isoDate || '', deliveredOnIso: s.deliveredOnIso || '', _origin: 'master',
+    }));
+    mergeStatusesFromRows(masterRows);
+    status(`Loaded ${masterRows.length} master row(s).`, 'ok');
+    renderAllTracking();
   }
 
   // A stable per-order key for upserting into the master list, so re-promoting
